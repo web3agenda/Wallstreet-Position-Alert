@@ -4,7 +4,7 @@ import {
   logAlertReceived,
   logNotificationResults,
 } from "@/lib/alertProcessor";
-import { formatAlertLog, parseWebhookPayload } from "@/lib/validators/webhookValidator";
+import { formatAlertLog, parseRequestBody, parseWebhookPayload } from "@/lib/validators/webhookValidator";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,16 +34,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: unknown;
+  const bodyResult = await parseRequestBody(request);
 
-  try {
-    body = await request.json();
-  } catch {
-    console.warn("[webhook] Rejected request: invalid JSON body");
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  if (!bodyResult.ok) {
+    console.warn("[webhook] Rejected request:", bodyResult.error);
+    return Response.json({ error: bodyResult.error }, { status: 400 });
   }
 
-  const parsed = parseWebhookPayload(body);
+  const parsed = parseWebhookPayload(bodyResult.body);
 
   if (!parsed.success) {
     console.warn("[webhook] Validation failed:", parsed.error);

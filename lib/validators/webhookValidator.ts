@@ -12,10 +12,48 @@ function normalizeSide(value: unknown): PositionSide | null {
   return VALID_SIDES.includes(upper as PositionSide) ? (upper as PositionSide) : null;
 }
 
-function normalizeString(value: unknown, field: string): string | null {
+function normalizeString(value: unknown): string | null {
+  if (typeof value === "number" && !Number.isNaN(value)) {
+    return String(value);
+  }
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** TradingView sends the alert message as plain text, not application/json. */
+export async function parseRequestBody(
+  request: Request
+): Promise<{ ok: true; body: unknown } | { ok: false; error: string }> {
+  const raw = await request.text();
+  const trimmed = raw.trim();
+
+  if (!trimmed) {
+    return { ok: false, error: "Empty request body" };
+  }
+
+  const attempts = [trimmed];
+  const jsonMatch = trimmed.match(/\{[\s\S]*\}/);
+  if (jsonMatch && jsonMatch[0] !== trimmed) {
+    attempts.push(jsonMatch[0]);
+  }
+
+  for (const candidate of attempts) {
+    try {
+      let parsed: unknown = JSON.parse(candidate);
+
+      if (typeof parsed === "string") {
+        parsed = JSON.parse(parsed.trim());
+      }
+
+      return { ok: true, body: parsed };
+    } catch {
+      continue;
+    }
+  }
+
+  console.warn("[webhook] Unparseable body preview:", trimmed.slice(0, 200));
+  return { ok: false, error: "Invalid JSON body" };
 }
 
 export function parseWebhookPayload(body: unknown): ParsedWebhook {
@@ -27,10 +65,10 @@ export function parseWebhookPayload(body: unknown): ParsedWebhook {
     };
   }
 
-  const symbol = normalizeString(body.symbol, "symbol");
-  const price = normalizeString(body.price, "price");
+  const symbol = normalizeString(body.symbol);
+  const price = normalizeString(body.price);
   const side = normalizeSide(body.side);
-  const timeframe = normalizeString(body.timeframe, "timeframe");
+  const timeframe = normalizeString(body.timeframe);
 
   const missing: string[] = [];
   if (!symbol) missing.push("symbol");
