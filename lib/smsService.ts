@@ -8,12 +8,20 @@ export interface SendSmsResult {
   error?: string;
 }
 
-function getDefaultRecipient(): string {
-  const phone = process.env.MY_PHONE?.trim();
-  if (!phone) {
-    throw new Error("MY_PHONE is not configured in environment variables.");
+function getAlertRecipients(): string[] {
+  const phones = [process.env.MY_PHONE, process.env.SECOND_PHONE_NUMBER]
+    .map((phone) => phone?.trim().replace(/^"|"$/g, ""))
+    .filter((phone): phone is string => Boolean(phone));
+
+  const unique = [...new Set(phones)];
+
+  if (unique.length === 0) {
+    throw new Error(
+      "No SMS recipients configured. Set MY_PHONE in your environment."
+    );
   }
-  return phone;
+
+  return unique;
 }
 
 function formatPositionLine(side: PositionSide): string {
@@ -40,23 +48,23 @@ export async function sendTradingAlertSms(
   alert: TradingAlert,
   recipient?: string
 ): Promise<SendSmsResult> {
-  const to = recipient ?? getDefaultRecipient();
+  const recipients = recipient ? [recipient] : getAlertRecipients();
   const message = formatTradingAlertMessage(alert);
 
   try {
     const sms = getSmsClient();
-    const response = await sms.send({ to: [to], message });
+    const response = await sms.send({ to: recipients, message });
 
     console.info("[smsService] SMS sent", {
       symbol: alert.symbol,
       side: alert.side,
-      to,
+      to: recipients,
       response,
     });
 
     return {
       success: true,
-      recipients: [to],
+      recipients,
       providerResponse: response,
     };
   } catch (error) {
@@ -74,7 +82,7 @@ export async function sendTradingAlertSms(
 
     console.error("[smsService] SMS failed", {
       symbol: alert.symbol,
-      to,
+      to: recipients,
       error: errorMessage,
       providerStatus: providerDetails?.status,
       providerResponse: providerDetails?.data,
@@ -82,7 +90,7 @@ export async function sendTradingAlertSms(
 
     return {
       success: false,
-      recipients: [to],
+      recipients,
       error: errorMessage,
     };
   }
